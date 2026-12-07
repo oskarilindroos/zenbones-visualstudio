@@ -163,9 +163,9 @@ namespace ZenbonesTheme
 
         public void Apply()
         {
-            // Someone else is part way through a batch. Writing now would end
-            // it along with ours (the editor format map's batch is shared), so
-            // wait until they're done.
+            // VS or another extension is part way through a batch update of
+            // this map. Ending our batch would end that one too (the editor
+            // format map's batch is shared), so wait until it's finished.
             if (_formatMap.IsInBatchUpdate || _editorFormatMap.IsInBatchUpdate)
             {
                 ScheduleApply(_scheduleLater);
@@ -227,7 +227,7 @@ namespace ZenbonesTheme
             if (!_batching)
             {
                 _formatMap.BeginBatchUpdate();
-                _batching = true; // only once it's ours to end
+                _batching = true; // set only once the batch is open
             }
             _formatMap.SetTextProperties(type, properties);
         }

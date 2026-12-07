@@ -289,7 +289,7 @@ namespace ZenbonesTheme.Tests
         }
 
         [Fact]
-        public void WaitsForABatchSomeoneElseOpened()
+        public void WaitsForAnEditorFormatMapBatchInProgress()
         {
             _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
             var styler = CreateStyler();
@@ -300,7 +300,7 @@ namespace ZenbonesTheme.Tests
             styler.Apply();
 
             Assert.Equal(0, _formatMap.Writes);
-            Assert.True(_editorFormatMap.IsInBatchUpdate); // not ended for them
+            Assert.True(_editorFormatMap.IsInBatchUpdate); // left open for VS
             Assert.Single(_later);
 
             _editorFormatMap.EndBatchUpdate();
@@ -309,7 +309,7 @@ namespace ZenbonesTheme.Tests
         }
 
         [Fact]
-        public void WaitsForAClassificationBatchSomeoneElseOpened()
+        public void WaitsForAClassificationFormatMapBatchInProgress()
         {
             _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
             var styler = CreateStyler();
