@@ -117,9 +117,10 @@ namespace ZenbonesTheme
             _view.Closed += OnClosed;
         }
 
-        // Raised only when the setting is toggled. Edits need no event of our
-        // own: Roslyn's TagsChanged already makes the view re-query every
-        // classification tagger, this one included, for the affected span.
+        // Raised only when the setting is toggled. Edits need no event from
+        // this tagger: Roslyn's TagsChanged already makes the view re-query
+        // every classification tagger, this one included, for the affected
+        // span.
         public event EventHandler<SnapshotSpanEventArgs> TagsChanged;
 
         public IEnumerable<ITagSpan<IClassificationTag>> GetTags(NormalizedSnapshotSpanCollection spans)
@@ -263,9 +264,9 @@ namespace ZenbonesTheme
 
         private ITagAggregator<IClassificationTag> Aggregator()
         {
-            // Created lazily: creating it while our provider is still
-            // constructing this tagger would recurse into the provider. It's
-            // also only needed once a line has a candidate modifier.
+            // Created lazily: creating it while ModifierTaggerProvider is
+            // still constructing this tagger would recurse into the provider.
+            // It's also only needed once a line has a candidate modifier.
             return _aggregator ?? (_aggregator = _aggregatorFactory.CreateTagAggregator<IClassificationTag>(_view));
         }
 

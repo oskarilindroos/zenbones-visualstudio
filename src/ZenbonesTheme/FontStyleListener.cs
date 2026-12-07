@@ -111,7 +111,7 @@ namespace ZenbonesTheme
             _scheduleLater = scheduleLater;
 
             // Theme switches and Fonts and Colors edits rebuild the format map,
-            // dropping our styles, so reapply whenever it changes.
+            // dropping the zenbones styles, so reapply whenever it changes.
             _formatMap.ClassificationFormatMappingChanged += OnChanged;
             _editorFormatMap.FormatMappingChanged += OnChanged;
             Options.Changed += OnChanged;
@@ -164,8 +164,8 @@ namespace ZenbonesTheme
         public void Apply()
         {
             // VS or another extension is part way through a batch update of
-            // this map. Ending our batch would end that one too (the editor
-            // format map's batch is shared), so wait until it's finished.
+            // this map. Ending the styler's batch would end that one too (the
+            // editor format map's batch is shared), so wait until it's done.
             if (_formatMap.IsInBatchUpdate || _editorFormatMap.IsInBatchUpdate)
             {
                 ScheduleApply(_scheduleLater);
@@ -220,7 +220,7 @@ namespace ZenbonesTheme
         /// Writes through one batch per <see cref="Apply"/>, started only once
         /// there's something to write. Ending a batch makes every view using
         /// the map re-format, so the usual no-op apply (after an unrelated
-        /// change, or our styles already in place) must not open one.
+        /// change, or the styles already in place) must not open one.
         /// </summary>
         private void SetTextProperties(IClassificationType type, TextFormattingRunProperties properties)
         {
@@ -233,10 +233,10 @@ namespace ZenbonesTheme
         }
 
         /// <summary>
-        /// Narrows what we recorded adding to <paramref name="type"/> to what
-        /// its explicit properties still show. A theme switch or a Fonts and
-        /// Colors edit can rebuild the map without our styles, and whatever is
-        /// there now isn't ours to remove.
+        /// Narrows the styles recorded as added to <paramref name="type"/> to
+        /// what its explicit properties still show. A theme switch or a Fonts
+        /// and Colors edit can rebuild the map without them, and whatever is
+        /// there now came from the user or VS, so it must not be removed.
         /// </summary>
         private Style StillOwned(IClassificationType type, Style recorded)
         {
@@ -264,7 +264,7 @@ namespace ZenbonesTheme
             var missing = style;
             if (current.Bold) missing &= ~Style.Bold;
             if (current.Italic) missing &= ~Style.Italic;
-            // Only cancel styles nobody has set explicitly.
+            // Only cancel styles that aren't set explicitly.
             if (!properties.BoldEmpty) missing &= ~Style.NoBold;
             if (!properties.ItalicEmpty) missing &= ~Style.NoItalic;
             if (missing == Style.None)

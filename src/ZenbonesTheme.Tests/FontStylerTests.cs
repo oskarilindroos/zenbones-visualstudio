@@ -117,15 +117,15 @@ namespace ZenbonesTheme.Tests
         }
 
         [Fact]
-        public void DoesNotClearAStyleThatReplacedOurs()
+        public void DoesNotClearAStyleTheUserSetAfterARebuild()
         {
             _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
             var styler = CreateStyler();
             styler.Apply();
             Assert.True(Explicit("comment").Italic);
 
-            // A rebuild (e.g. a Fonts and Colors edit) replaces our italic with
-            // the user's own "not italic".
+            // A rebuild (e.g. a Fonts and Colors edit) replaces the zenbones
+            // italic with the user's own "not italic".
             _formatMap.SetTextProperties(_registry["comment"], Explicit("comment").ClearItalic().SetItalic(false));
             _editorFormatMap.SetBackground(VsDark);
             styler.Apply();
@@ -141,7 +141,8 @@ namespace ZenbonesTheme.Tests
             var styler = CreateStyler();
             styler.Apply();
 
-            // The map is rebuilt without our bold, then the theme changes.
+            // The map is rebuilt without the zenbones bold, then the theme
+            // changes.
             _formatMap.SetTextProperties(_registry["keyword"], Explicit("keyword").ClearBold());
             _editorFormatMap.SetBackground(VsDark);
             var writes = _formatMap.Writes;
@@ -149,7 +150,7 @@ namespace ZenbonesTheme.Tests
 
             Assert.True(Explicit("keyword").BoldEmpty);
             // Nothing left to clear for keyword; only comment and the modifier
-            // still carry our styles.
+            // still carry the styler's styles.
             Assert.Equal(writes + 2, _formatMap.Writes);
         }
 
