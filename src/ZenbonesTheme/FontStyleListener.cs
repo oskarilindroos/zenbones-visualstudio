@@ -91,9 +91,15 @@ namespace ZenbonesTheme
         private readonly Dictionary<IClassificationType, Style> _added =
             new Dictionary<IClassificationType, Style>();
 
+        // Retries while another batch is open: 40 at 250 ms is about 10 s.
+        // Past that the batch may never end; its end raises a change event
+        // anyway if it wrote anything, and that schedules the next apply.
+        internal const int MaxRetries = 40;
+
         private bool _applying;
         private bool _pending;
         private bool _batching;
+        private int _retries;
 
         public FontStyler(
             IClassificationFormatMap formatMap,
@@ -121,6 +127,7 @@ namespace ZenbonesTheme
         {
             if (!_applying)
             {
+                _retries = 0;
                 // Coalesce bursts of change events (a theme switch raises many).
                 ScheduleApply(_schedule);
             }
@@ -168,9 +175,13 @@ namespace ZenbonesTheme
             // editor format map's batch is shared), so wait until it's done.
             if (_formatMap.IsInBatchUpdate || _editorFormatMap.IsInBatchUpdate)
             {
-                ScheduleApply(_scheduleLater);
+                if (_retries++ < MaxRetries)
+                {
+                    ScheduleApply(_scheduleLater);
+                }
                 return;
             }
+            _retries = 0;
 
             var enabled = _enabledStyles();
             var wanted = enabled == Style.None ? null : FontStyles.ForBackground(Background());

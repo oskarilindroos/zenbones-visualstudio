@@ -328,6 +328,29 @@ namespace ZenbonesTheme.Tests
             Assert.True(Explicit("keyword").Bold);
         }
 
+        [Fact]
+        public void StopsRetryingABatchThatNeverEnds()
+        {
+            _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
+            var styler = CreateStyler();
+            _editorFormatMap.BeginBatchUpdate();
+
+            styler.Apply();
+            for (var i = 0; i < FontStyler.MaxRetries + 5 && _later.Count > 0; i++)
+            {
+                Run(_later);
+            }
+
+            Assert.Empty(_later);
+            Assert.Equal(0, _formatMap.Writes);
+
+            // The next change starts over once the batch has ended.
+            _editorFormatMap.EndBatchUpdate();
+            _formatMap.RaiseChanged();
+            RunScheduled();
+            Assert.True(Explicit("keyword").Bold);
+        }
+
         private static IWpfTextView View(Mock<IEditorOptions> options) =>
             Mock.Of<IWpfTextView>(v => v.Options == options.Object);
 
