@@ -128,6 +128,7 @@ namespace ZenbonesTheme.Tests
 
         public void EndBatchUpdate()
         {
+            Assert.True(IsInBatchUpdate, "no batch open");
             IsInBatchUpdate = false;
             if (RaiseOnWrite)
             {

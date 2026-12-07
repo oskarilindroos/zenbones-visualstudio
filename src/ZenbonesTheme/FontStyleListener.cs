@@ -22,8 +22,11 @@ namespace ZenbonesTheme
     [TextViewRole(PredefinedTextViewRoles.Interactive)]
     internal sealed class FontStyleListener : IWpfTextViewCreationListener
     {
-        private readonly Dictionary<IClassificationFormatMap, FontStyler> _stylers =
-            new Dictionary<IClassificationFormatMap, FontStyler>();
+        // Keyed by category, not by the view's format map: that is a wrapper
+        // made per view, so keying by it kept a styler, and its view, alive
+        // for every view ever opened.
+        private readonly Dictionary<string, FontStyler> _stylers =
+            new Dictionary<string, FontStyler>(StringComparer.OrdinalIgnoreCase);
 
         [Import]
         internal IClassificationFormatMapService ClassificationFormatMapService { get; set; }
@@ -37,21 +40,36 @@ namespace ZenbonesTheme
         // Replaced in tests, which don't have a VS shell.
         internal Func<Style> EnabledStyles { get; set; } = Options.EnabledStylesOnUIThread;
         internal Action<Action> Schedule { get; set; } = FontStyler.ScheduleOnUIThread;
+        internal Action<Action> ScheduleLater { get; set; } = FontStyler.ScheduleOnUIThreadLater;
 
         public void TextViewCreated(IWpfTextView textView)
         {
-            var formatMap = ClassificationFormatMapService.GetClassificationFormatMap(textView);
-            if (_stylers.ContainsKey(formatMap))
+            var options = textView.Options;
+            EnsureStyler(options.GetOptionValue(DefaultWpfViewOptions.AppearanceCategory));
+            // A view can move to another category after it opens.
+            options.OptionChanged += (sender, e) =>
+            {
+                if (e.OptionId == DefaultWpfViewOptions.AppearanceCategory.Name)
+                {
+                    EnsureStyler(options.GetOptionValue(DefaultWpfViewOptions.AppearanceCategory));
+                }
+            };
+        }
+
+        private void EnsureStyler(string category)
+        {
+            if (string.IsNullOrEmpty(category) || _stylers.ContainsKey(category))
             {
                 return;
             }
             var styler = new FontStyler(
-                formatMap,
-                EditorFormatMapService.GetEditorFormatMap(textView),
+                ClassificationFormatMapService.GetClassificationFormatMap(category),
+                EditorFormatMapService.GetEditorFormatMap(category),
                 ClassificationTypeRegistry,
                 EnabledStyles,
-                Schedule);
-            _stylers.Add(formatMap, styler);
+                Schedule,
+                ScheduleLater);
+            _stylers.Add(category, styler);
             styler.Apply();
         }
     }
@@ -67,6 +85,7 @@ namespace ZenbonesTheme
         private readonly IClassificationTypeRegistryService _registry;
         private readonly Func<Style> _enabledStyles;
         private readonly Action<Action> _schedule;
+        private readonly Action<Action> _scheduleLater;
 
         // Styles this class added (as opposed to ones the user set themselves).
         private readonly Dictionary<IClassificationType, Style> _added =
@@ -81,13 +100,15 @@ namespace ZenbonesTheme
             IEditorFormatMap editorFormatMap,
             IClassificationTypeRegistryService registry,
             Func<Style> enabledStyles,
-            Action<Action> schedule)
+            Action<Action> schedule,
+            Action<Action> scheduleLater)
         {
             _formatMap = formatMap;
             _editorFormatMap = editorFormatMap;
             _registry = registry;
             _enabledStyles = enabledStyles;
             _schedule = schedule;
+            _scheduleLater = scheduleLater;
 
             // Theme switches and Fonts and Colors edits rebuild the format map,
             // dropping our styles, so reapply whenever it changes.
@@ -98,13 +119,21 @@ namespace ZenbonesTheme
 
         private void OnChanged(object sender, EventArgs e)
         {
-            if (_applying || _pending)
+            if (!_applying)
+            {
+                // Coalesce bursts of change events (a theme switch raises many).
+                ScheduleApply(_schedule);
+            }
+        }
+
+        private void ScheduleApply(Action<Action> schedule)
+        {
+            if (_pending)
             {
                 return;
             }
-            // Coalesce bursts of change events (a theme switch raises many).
             _pending = true;
-            _schedule(() =>
+            schedule(() =>
             {
                 _pending = false;
                 Apply();
@@ -121,8 +150,28 @@ namespace ZenbonesTheme
             }).FileAndForget("zenbones/fontstyles/apply");
         }
 
+        /// <summary>Runs <paramref name="action"/> on the UI thread after a short wait.</summary>
+        public static void ScheduleOnUIThreadLater(Action action)
+        {
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(250);
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                action();
+            }).FileAndForget("zenbones/fontstyles/apply");
+        }
+
         public void Apply()
         {
+            // Someone else is part way through a batch. Writing now would end
+            // it along with ours (the editor format map's batch is shared), so
+            // wait until they're done.
+            if (_formatMap.IsInBatchUpdate || _editorFormatMap.IsInBatchUpdate)
+            {
+                ScheduleApply(_scheduleLater);
+                return;
+            }
+
             var enabled = _enabledStyles();
             var wanted = enabled == Style.None ? null : FontStyles.ForBackground(Background());
 
@@ -177,8 +226,8 @@ namespace ZenbonesTheme
         {
             if (!_batching)
             {
-                _batching = true;
                 _formatMap.BeginBatchUpdate();
+                _batching = true; // only once it's ours to end
             }
             _formatMap.SetTextProperties(type, properties);
         }

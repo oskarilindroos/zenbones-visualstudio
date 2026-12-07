@@ -17,18 +17,21 @@ namespace ZenbonesTheme.Tests
         private readonly FakeClassificationTypeRegistry _registry =
             new FakeClassificationTypeRegistry("comment", "keyword", ModifierClassification.Name);
         private readonly List<Action> _scheduled = new List<Action>();
+        private readonly List<Action> _later = new List<Action>();
         private Style _enabled = Options.EnabledStyles(italic: true, bold: true);
 
         private FontStyler CreateStyler() =>
-            new FontStyler(_formatMap, _editorFormatMap, _registry, () => _enabled, _scheduled.Add);
+            new FontStyler(_formatMap, _editorFormatMap, _registry, () => _enabled, _scheduled.Add, _later.Add);
 
         private Microsoft.VisualStudio.Text.Formatting.TextFormattingRunProperties Explicit(string name) =>
             _formatMap.GetExplicitTextProperties(_registry[name]);
 
-        private void RunScheduled()
+        private void RunScheduled() => Run(_scheduled);
+
+        private static void Run(List<Action> scheduled)
         {
-            var actions = _scheduled.ToArray();
-            _scheduled.Clear();
+            var actions = scheduled.ToArray();
+            scheduled.Clear();
             foreach (var action in actions)
             {
                 action();
@@ -286,27 +289,102 @@ namespace ZenbonesTheme.Tests
         }
 
         [Fact]
-        public void ListenerCreatesOneStylerPerFormatMap()
+        public void WaitsForABatchSomeoneElseOpened()
         {
-            var mapService = new Mock<IClassificationFormatMapService>();
-            mapService.Setup(s => s.GetClassificationFormatMap(It.IsAny<ITextView>())).Returns(_formatMap);
-            var editorMapService = new Mock<IEditorFormatMapService>();
-            editorMapService.Setup(s => s.GetEditorFormatMap(It.IsAny<ITextView>())).Returns(_editorFormatMap);
             _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
-            var listener = new FontStyleListener
+            var styler = CreateStyler();
+            // VS part way through its own update of the editor format map,
+            // which the classification map's batches share.
+            _editorFormatMap.BeginBatchUpdate();
+
+            styler.Apply();
+
+            Assert.Equal(0, _formatMap.Writes);
+            Assert.True(_editorFormatMap.IsInBatchUpdate); // not ended for them
+            Assert.Single(_later);
+
+            _editorFormatMap.EndBatchUpdate();
+            Run(_later);
+            Assert.True(Explicit("keyword").Bold);
+        }
+
+        [Fact]
+        public void WaitsForAClassificationBatchSomeoneElseOpened()
+        {
+            _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
+            var styler = CreateStyler();
+            _formatMap.BeginBatchUpdate();
+
+            styler.Apply();
+            styler.Apply();
+
+            Assert.Equal(0, _formatMap.Writes);
+            Assert.True(_formatMap.IsInBatchUpdate);
+            Assert.Single(_later); // retries coalesce
+
+            _formatMap.EndBatchUpdate();
+            Run(_later);
+            Assert.True(Explicit("keyword").Bold);
+        }
+
+        private static IWpfTextView View(Mock<IEditorOptions> options) =>
+            Mock.Of<IWpfTextView>(v => v.Options == options.Object);
+
+        private static Mock<IEditorOptions> WithCategory(string category)
+        {
+            var options = new Mock<IEditorOptions>();
+            options.Setup(o => o.GetOptionValue(DefaultWpfViewOptions.AppearanceCategory)).Returns(category);
+            return options;
+        }
+
+        private FontStyleListener Listener(Mock<IClassificationFormatMapService> mapService)
+        {
+            var editorMapService = new Mock<IEditorFormatMapService>();
+            editorMapService.Setup(s => s.GetEditorFormatMap(It.IsAny<string>())).Returns(_editorFormatMap);
+            return new FontStyleListener
             {
                 ClassificationFormatMapService = mapService.Object,
                 EditorFormatMapService = editorMapService.Object,
                 ClassificationTypeRegistry = _registry,
                 EnabledStyles = () => _enabled,
                 Schedule = _scheduled.Add,
+                ScheduleLater = _later.Add,
             };
+        }
 
-            listener.TextViewCreated(Mock.Of<IWpfTextView>());
-            listener.TextViewCreated(Mock.Of<IWpfTextView>());
+        [Fact]
+        public void ListenerCreatesOneStylerPerCategory()
+        {
+            // Each view gets its own wrapper map from the service; styling
+            // those would keep a styler, and the view, per view ever opened.
+            var mapService = new Mock<IClassificationFormatMapService>(MockBehavior.Strict);
+            mapService.Setup(s => s.GetClassificationFormatMap("text")).Returns(_formatMap);
+            _editorFormatMap.SetBackground(FontStylesTests.ZenbonesDark);
+            var listener = Listener(mapService);
+
+            listener.TextViewCreated(View(WithCategory("text")));
+            listener.TextViewCreated(View(WithCategory("TEXT")));
 
             Assert.True(Explicit("keyword").Bold);
             Assert.Equal(1, _formatMap.Subscribers);
+            mapService.Verify(s => s.GetClassificationFormatMap("text"), Times.Once);
+        }
+
+        [Fact]
+        public void ListenerFollowsAViewToAnotherCategory()
+        {
+            var tooltip = new FakeClassificationFormatMap();
+            var mapService = new Mock<IClassificationFormatMapService>(MockBehavior.Strict);
+            mapService.Setup(s => s.GetClassificationFormatMap("text")).Returns(_formatMap);
+            mapService.Setup(s => s.GetClassificationFormatMap("tooltip")).Returns(tooltip);
+            var options = WithCategory("text");
+            var listener = Listener(mapService);
+            listener.TextViewCreated(View(options));
+
+            options.Setup(o => o.GetOptionValue(DefaultWpfViewOptions.AppearanceCategory)).Returns("tooltip");
+            options.Raise(o => o.OptionChanged += null, new EditorOptionChangedEventArgs(DefaultWpfViewOptions.AppearanceCategory.Name));
+
+            Assert.Equal(1, tooltip.Subscribers);
         }
     }
 }
